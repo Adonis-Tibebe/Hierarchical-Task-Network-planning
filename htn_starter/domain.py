@@ -8,9 +8,7 @@ Name each method clearly so the planner can report method.__name__ in its trace.
 
 Suggested compounds: retrieve_supplies, reach_island, prepare_resources,
 return_to_camp. The main task should reach the island, collect, then return.
-Design the alternatives yourself from README's world rules. For the
-backtracking demonstration, order the new-raft strategy before bridge repair.
-Account for existing infrastructure, resources in the store, and the return.
+Design the alternatives yourself from README's world rules
 """
 from typing import Callable
 from .world import State
