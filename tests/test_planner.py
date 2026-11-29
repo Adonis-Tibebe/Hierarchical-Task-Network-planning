@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from htn_starter.domain import METHODS
-from htn_starter.planner import plan
+from htn_starter.planner import plan, plan_greedy
 from htn_starter.scenarios import load_scenario
 from htn_starter.trace import Trace
 from htn_starter.validation import validate_plan
@@ -80,9 +80,33 @@ class PlannerTests(unittest.TestCase):
         self.assertIsNone(plan(start, ["retrieve_supplies"], depth_trace, max_depth=2))
         self.assertIn("max depth", depth_trace.render())
 
-    @unittest.skip('TODO: implement greedy comparison using the same method order')
     def test_greedy_comparison(self):
-        self.fail('Compare greedy and HTN on the rope trap; explain different results')
+        # On the rope trap (Scenario 02), both planners choose build_new_raft_and_cross first,
+        # but greedy fails because it cannot revisit repair_bridge_and_cross after rope hits 0.
+        rope_trap = load_scenario(SCENARIOS_DIR / "02_bridge_repair.json")
+        greedy_trace = Trace()
+        htn_trace = Trace()
+
+        greedy_plan = plan_greedy(rope_trap.state, ["retrieve_supplies"], greedy_trace)
+        htn_plan = plan(rope_trap.state, ["retrieve_supplies"], htn_trace)
+
+        self.assertIsNone(greedy_plan)
+        greedy_rendered = greedy_trace.render()
+        self.assertIn("build_new_raft_and_cross", greedy_rendered)
+        self.assertNotIn("repair_bridge_and_cross", greedy_rendered)
+        self.assertNotIn("[backtrack]", greedy_rendered)
+        self.assertIn("[condition_failed] collect_supplies:", greedy_rendered)
+
+        self.assertIsNotNone(htn_plan)
+        self.assertTrue(mission_success(validate_plan(rope_trap.state, htn_plan)))
+        self.assertIn("[backtrack]", htn_trace.render())
+
+        # When the first locally feasible choice stays globally valid (Scenario 03), greedy works.
+        new_raft = load_scenario(SCENARIOS_DIR / "03_new_raft.json")
+        self.assertEqual(
+            plan_greedy(new_raft.state, ["retrieve_supplies"], Trace()),
+            plan(new_raft.state, ["retrieve_supplies"], Trace()),
+        )
 
     @unittest.skip('TODO: add repair_bridge_and_return without changing search')
     def test_second_mission(self):
