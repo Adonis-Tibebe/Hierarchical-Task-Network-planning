@@ -9,7 +9,7 @@ from htn_starter.planner import plan, plan_greedy
 from htn_starter.scenarios import load_scenario
 from htn_starter.trace import Trace
 from htn_starter.validation import validate_plan
-from htn_starter.world import State, mission_success
+from htn_starter.world import State, mission_success, repair_bridge_success
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[1] / "scenarios"
 
@@ -108,6 +108,36 @@ class PlannerTests(unittest.TestCase):
             plan(new_raft.state, ["retrieve_supplies"], Trace()),
         )
 
-    @unittest.skip('TODO: add repair_bridge_and_return without changing search')
     def test_second_mission(self):
-        self.fail('Add methods and use validate_plan with a new goal predicate')
+        # 1. Already usable bridge at camp -> empty plan satisfies goal without supplies.
+        usable_at_camp = State(bridge_usable=True)
+        usable_plan = plan(usable_at_camp, ["repair_bridge_and_return"], Trace())
+        self.assertEqual(usable_plan, [])
+        final_usable = validate_plan(usable_at_camp, usable_plan, goal=repair_bridge_success)
+        self.assertTrue(repair_bridge_success(final_usable))
+        self.assertFalse(mission_success(final_usable))
+
+        # Already usable bridge while away from camp -> returns to camp.
+        usable_on_island = State(location="island", bridge_usable=True)
+        island_return = plan(usable_on_island, ["repair_bridge_and_return"], Trace())
+        self.assertEqual(island_return, ["cross_bridge", "move_to_camp"])
+        self.assertTrue(
+            repair_bridge_success(
+                validate_plan(usable_on_island, island_return, goal=repair_bridge_success)
+            )
+        )
+
+        # 2. Wood in camp store -> gathers, repairs bridge, returns without needing rope.
+        store_start = State(store_wood=2, rope=0, bridge_usable=False)
+        store_plan = plan(store_start, ["repair_bridge_and_return"], Trace())
+        self.assertEqual(
+            store_plan,
+            ["gather_materials", "move_to_riverbank", "repair_bridge", "move_to_camp"],
+        )
+        final_store = validate_plan(store_start, store_plan, goal=repair_bridge_success)
+        self.assertTrue(repair_bridge_success(final_store))
+        self.assertEqual(final_store.wood, 0)
+
+        # 3. Insufficient wood (even with extra rope) -> fails cleanly (None).
+        short_wood = State(wood=1, rope=2, bridge_usable=False)
+        self.assertIsNone(plan(short_wood, ["repair_bridge_and_return"], Trace()))

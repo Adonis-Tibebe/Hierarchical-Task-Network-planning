@@ -136,10 +136,48 @@ def cross_raft_to_camp(state: State) -> list[str] | None:
     return None
 
 
+# --- Second mission: repair_bridge_and_return ---
+
+def bridge_already_usable_mission(state: State) -> list[str] | None:
+    """If bridge is already usable, only return to camp."""
+    if state.bridge_usable:
+        return ["return_to_camp"]
+    return None
+
+
+def repair_bridge_mission_standard(state: State) -> list[str] | None:
+    """Gather materials if needed, repair the bridge, and return to camp."""
+    if not state.bridge_usable:
+        return ["prepare_resources", "ensure_bridge_usable", "return_to_camp"]
+    return None
+
+
+def bridge_is_usable(state: State) -> list[str] | None:
+    """No bridge work needed when bridge is already usable."""
+    if state.bridge_usable:
+        return []
+    return None
+
+
+def repair_broken_bridge(state: State) -> list[str] | None:
+    """Reach the riverbank and repair the broken bridge."""
+    if state.location in ("camp", "riverbank") and not state.bridge_usable and state.wood >= 2:
+        return ["reach_riverbank", "repair_bridge"]
+    return None
+
+
 METHODS: dict[str, list[Method]] = {
     "retrieve_supplies": [
         finish_collected_mission,
         retrieve_supplies_standard,
+    ],
+    "repair_bridge_and_return": [
+        bridge_already_usable_mission,
+        repair_bridge_mission_standard,
+    ],
+    "ensure_bridge_usable": [
+        bridge_is_usable,
+        repair_broken_bridge,
     ],
     "prepare_resources": [
         gather_at_camp,
