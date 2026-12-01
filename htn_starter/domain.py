@@ -166,6 +166,13 @@ def repair_broken_bridge(state: State) -> list[str] | None:
     return None
 
 
+# --- Third mission: secure_bridge_and_supplies ---
+
+def secure_bridge_and_supplies_standard(_state: State) -> list[str] | None:
+    """Retrieve supplies and also ensure the bridge is usable before returning."""
+    return ["retrieve_supplies", "ensure_bridge_usable", "return_to_camp"]
+
+
 METHODS: dict[str, list[Method]] = {
     "retrieve_supplies": [
         finish_collected_mission,
@@ -174,6 +181,9 @@ METHODS: dict[str, list[Method]] = {
     "repair_bridge_and_return": [
         bridge_already_usable_mission,
         repair_bridge_mission_standard,
+    ],
+    "secure_bridge_and_supplies": [
+        secure_bridge_and_supplies_standard,
     ],
     "ensure_bridge_usable": [
         bridge_is_usable,

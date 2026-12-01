@@ -1,4 +1,4 @@
-"""Acceptance and contract tests for the HTN planner."""
+"""Acceptance and contracts for the HTN planner."""
 from dataclasses import asdict
 from pathlib import Path
 import unittest
@@ -9,9 +9,15 @@ from htn_starter.planner import plan, plan_greedy
 from htn_starter.scenarios import load_scenario
 from htn_starter.trace import Trace
 from htn_starter.validation import validate_plan
-from htn_starter.world import State, mission_success, repair_bridge_success
+from htn_starter.world import (
+    State,
+    mission_success,
+    repair_bridge_success,
+    secure_bridge_and_supplies_success,
+)
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[1] / "scenarios"
+CUSTOM_SCENARIOS_DIR = Path(__file__).resolve().parents[1] / "custom_scenarios"
 
 
 class PlannerTests(unittest.TestCase):
@@ -141,3 +147,56 @@ class PlannerTests(unittest.TestCase):
         # 3. Insufficient wood (even with extra rope) -> fails cleanly (None).
         short_wood = State(wood=1, rope=2, bridge_usable=False)
         self.assertIsNone(plan(short_wood, ["repair_bridge_and_return"], Trace()))
+
+    def test_custom_scenarios(self):
+        # Double backtrack: riverbank start skips gathering, fails, backtracks to camp,
+        # gathers wood, hits the rope trap, then backtracks again to repair_bridge.
+        forgot_wood = load_scenario(CUSTOM_SCENARIOS_DIR / "riverbank_forgot_wood.json")
+        trace = Trace()
+        result = plan(forgot_wood.state, ["retrieve_supplies"], trace)
+        self.assertIsNotNone(result)
+        self.assertTrue(mission_success(validate_plan(forgot_wood.state, result)))
+        self.assertIn("gather_materials", result)
+        self.assertIn("repair_bridge", result)
+        rendered = trace.render()
+        self.assertIn("[backtrack] prepare_resources: skip_gathering", rendered)
+        self.assertIn("[backtrack] reach_island: build_new_raft_and_cross", rendered)
+
+        # Stranded raft: 1 wood + 2 rope cannot build a second raft when one sits on the island.
+        stranded = load_scenario(CUSTOM_SCENARIOS_DIR / "stranded_raft.json")
+        self.assertIsNone(plan(stranded.state, ["retrieve_supplies"], Trace()))
+
+    def test_conflicting_mission(self):
+        # Cross-task conflict: retrieve_supplies succeeds via raft on wood=2, rope=2,
+        # leaving only 1 wood so ensure_bridge_usable fails and forces backtracking.
+        scenario = load_scenario(CUSTOM_SCENARIOS_DIR / "conflicting_goals.json")
+        trace = Trace()
+        result = plan(scenario.state, ["secure_bridge_and_supplies"], trace)
+        self.assertIsNotNone(result)
+        final = validate_plan(
+            scenario.state, result, goal=secure_bridge_and_supplies_success
+        )
+        self.assertTrue(secure_bridge_and_supplies_success(final))
+        self.assertIn("repair_bridge", result)
+        self.assertNotIn("build_raft", result)
+        rendered = trace.render()
+        self.assertIn("build_new_raft_and_cross", rendered)
+        self.assertIn("[condition_failed] ensure_bridge_usable:", rendered)
+        self.assertIn("[backtrack] reach_island: build_new_raft_and_cross", rendered)
+
+    def test_satisficing_not_shortest(self):
+        # Valid != shortest: HTN eagerly gathers unneeded store wood (6 actions),
+        # while a shorter 5-action plan also satisfies validate_plan.
+        start = State(bridge_usable=True, rope=1, store_wood=2)
+        htn_plan = plan(start, ["retrieve_supplies"], Trace())
+        shorter_plan = [
+            "move_to_riverbank",
+            "cross_bridge",
+            "collect_supplies",
+            "cross_bridge",
+            "move_to_camp",
+        ]
+        self.assertEqual(len(htn_plan), 6)
+        self.assertEqual(htn_plan[0], "gather_materials")
+        self.assertTrue(mission_success(validate_plan(start, htn_plan)))
+        self.assertTrue(mission_success(validate_plan(start, shorter_plan)))

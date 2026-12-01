@@ -35,6 +35,10 @@ def repair_bridge_success(state: State) -> bool:
     return state.location == "camp" and state.bridge_usable
 
 
+def secure_bridge_and_supplies_success(state: State) -> bool:
+    return state.location == "camp" and state.supplies_collected and state.bridge_usable
+
+
 def display(state: State) -> str:
     return (f"Location: {state.location} | Inventory: {state.wood} wood, {state.rope} rope\n"
             f"Camp store: {state.store_wood} wood, {state.store_rope} rope | "
