@@ -17,7 +17,7 @@ from htn_starter.world import (
 )
 
 SCENARIOS_DIR = Path(__file__).resolve().parents[1] / "scenarios"
-CUSTOM_SCENARIOS_DIR = Path(__file__).resolve().parents[1] / "custom_scenarios"
+CUSTOM_SCENARIOS_DIR = SCENARIOS_DIR / "custom_scenarios"
 
 
 class PlannerTests(unittest.TestCase):

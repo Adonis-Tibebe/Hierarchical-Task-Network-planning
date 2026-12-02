@@ -1,36 +1,40 @@
-# Island supplies: an HTN planning starter project
+# Island supplies: HTN planning project
 
 Python 3.10+ and the standard library only. Run commands from this project directory. No installation, external services, or graphics are needed.
 
-The simulator is complete. **The HTN planner is deliberately unfinished.** Remaining functionality includes compound tasks, alternative methods, recursive decomposition, preconditions and effects during planning, backtracking, and a decision trace.
+Both the world simulator and the **HTN planner** are complete—covering compound tasks, ordered alternative methods, recursive state simulation, backtracking, cycle/depth protection, decision & state traces, a non-backtracking greedy comparison, and extension missions.
 
-## Run the starter
+## Run the project
 
 ```sh
-python3 --version
-python3 -m htn_starter.demo
-python3 -m unittest discover -s tests -v
-python3 -m htn_starter.runner
-python3 -m htn_starter.runner scenarios/03_new_raft.json
-python3 -m htn_starter.runner --help
+python --version
+python -m htn_starter.demo
+python -m unittest discover -s tests -v
+python -m htn_starter.runner
+python -m htn_starter.runner --steps scenarios/02_bridge_repair.json
+python -m htn_starter.runner --greedy scenarios/02_bridge_repair.json
+python -m htn_starter.runner --mission repair_bridge_and_return scenarios/05_camp_store.json
+python -m htn_starter.runner --mission secure_bridge_and_supplies --steps scenarios/custom_scenarios/conflicting_goals.json
 ```
 
-The demo manually executes a short action sequence and stops before completing the mission. It is not a planner. Tests should pass for the simulator and report five skipped planner tests. Both planner commands intentionally print `UNFINISHED` and exit with code **2** until the TODOs are implemented. This is the expected starter behavior. Once implemented, the runner exits 0 for a validated success or an expected failure, and 1 for invalid input, an invalid plan, or a result that disagrees with the scenario expectation.
+The demo (`htn_starter.demo`) manually executes a short action sequence for illustration. The test suite runs **19 unit tests** (11 simulator tests + 8 planner/acceptance tests) with **0 skipped**. The runner (`htn_starter.runner`) exits `0` for a validated plan or expected failure, and `1` for invalid input, an invalid plan, or a result disagreeing with scenario expectations.
 
-## Already implemented
+## Implemented modules
 
-- `htn_starter/world.py`: immutable dataclass, state validation, readable display, mission check.
-- `actions.py`: all eight actions and the `ACTIONS` registry.
-- `scenarios.py` and `scenarios/`: strict JSON loader and seven public cases.
-- `trace.py`: trace storage and formatting.
-- `validation.py`: independent replay and final-goal checking.
-- `demo.py`, `runner.py`, and `tests/test_simulator.py`: manual simulation, planner runner, and simulator tests.
+- `htn_starter/world.py`: immutable `State` dataclass, state validation, readable display, and mission goal predicates (`mission_success`, `repair_bridge_success`, `secure_bridge_and_supplies_success`).
+- `htn_starter/actions.py`: all eight primitive actions and the `ACTIONS` registry.
+- `htn_starter/domain.py`: compound task hierarchy and ordered `Method` functions in `METHODS`.
+- `htn_starter/planner.py`: recursive HTN planner (`plan`) with backtracking, cycle/depth bounds, and trace recording, plus non-backtracking `plan_greedy`.
+- `htn_starter/scenarios.py`, `scenarios/`, and `scenarios/custom_scenarios/`: strict JSON loader, the seven public scenarios, and three custom edge-case scenarios.
+- `htn_starter/trace.py`: trace storage and formatting (`expand`, `method`, `condition_failed`, `backtrack`, `plan`).
+- `htn_starter/validation.py`: independent replay and goal checking (`validate_plan`).
+- `htn_starter/demo.py`, `htn_starter/runner.py`, and `tests/`: manual simulation demo, CLI runner (with `--mission`, `--greedy`, and `--steps`), and simulator/planner test suites.
 
 ## Complete world rules
 
 Locations are `camp`, `riverbank`, and `island`. Camp and riverbank are directly connected. The riverbank and island can be crossed only using a usable bridge or a raft on your side. Materials are limited; there is no carrying limit and no replenishment.
 
-State fields are `location`, inventory counts `wood` and `rope`, camp-store counts `store_wood` and `store_rope`, boolean `bridge_usable`, `raft_location` (`null`, `riverbank`, or `island` in JSON), and boolean `supplies_collected`. Counts must be nonnegative integers. The initial mission succeeds only when the character is at camp **and** supplies are collected.
+State fields are `location`, inventory counts `wood` and `rope`, camp-store counts `store_wood` and `store_rope`, boolean `bridge_usable`, `raft_location` (`null`, `riverbank`, or `island` in JSON), and boolean `supplies_collected`. Counts must be nonnegative integers. The primary mission (`retrieve_supplies`) succeeds only when the character is at camp **and** supplies are collected.
 
 | Action | Preconditions | Effects |
 | --- | --- | --- |
@@ -43,41 +47,69 @@ State fields are `location`, inventory counts `wood` and `rope`, camp-store coun
 | `cross_raft` | At riverbank or island; raft on same side | Move character and raft to opposite side; consume nothing |
 | `collect_supplies` | On island; at least 1 rope; supplies not collected | Mark supplies collected; keep the rope |
 
-Every action checks all its preconditions before applying effects, returns a new `State` on success, and raises `ActionError` with a reason on failure. Input states never change, including after a failure. You may call `apply_action(state, name)` or a registry function. Unknown action names also raise `ActionError`. Invalid state construction raises `ValueError`.
+Every action checks all its preconditions before applying effects, returns a new `State` on success, and raises `ActionError` with a reason on failure. Input states never change, including after a failure.
 
-## Remaining implementation and interfaces
+## Task hierarchy, planner, and backtracking
 
-1. **`htn_starter/domain.py`**: define the task hierarchy and methods. A task is a string. Primitive names are in `ACTIONS`; compound names are keys in `METHODS`. Each method accepts a simulated state and returns a list of subtasks or `None` if not applicable. An empty list is an applicable method that needs no work. Register alternative methods in preference order. Methods describe decomposition; the planner simulates primitive effects.
-2. **`htn_starter/planner.py`**: implement `plan(state, tasks, trace) -> list[str] | None`. Return only primitive action names on success; return `None` on failure. `[]` is a successful empty plan. Use `result is None`, not truthiness, to detect failure. Do not mutate the input task list or starting state. Leave final execution to the runner's validator.
-3. **`tests/test_planner.py`**: replace skipped placeholders with real assertions and remove skips. Add tests for alternative methods, later-task failure, empty tasks, unknown tasks, state preservation, and the chosen cycle/depth policy. Validate successful plans by replaying them. Do not equate a successful empty task list with achieving a mission goal.
+1. **`htn_starter/domain.py`**: defines compound tasks (`retrieve_supplies`, `prepare_resources`, `reach_riverbank`, `reach_island`, `return_to_camp`, `repair_bridge_and_return`, `ensure_bridge_usable`, and `secure_bridge_and_supplies`). Methods inspect the current `State` and return an ordered subtask list (or `[]` when no work is needed, or `None` when inapplicable) without mutating or simulating state. In `reach_island`, `build_new_raft_and_cross` is intentionally ordered **before** `repair_bridge_and_cross`.
+2. **`htn_starter/planner.py`**: `plan(state, tasks, trace)` recursively expands compound tasks, simulates primitive actions via `apply_action`, preserves input `state` and `tasks`, treats `[]` as a valid empty plan (distinct from `None` failure and distinct from mission goal satisfaction), and guards against cycles (`(state, tuple(tasks))` visited set) and deep recursion (`DEFAULT_MAX_DEPTH = 64`).
+3. **`tests/test_planner.py`**: verifies all 7 public scenarios via `validate_plan`, Scenario 02 backtracking traces, empty/unknown/impossible tasks, input immutability, cycle/depth bounds, greedy comparison, custom edge cases, and extension missions.
 
-Suggested compound tasks are `retrieve_supplies`, `reach_island`, `prepare_resources`, and `return_to_camp`. The main task should eventually reach the island, collect supplies, and return to camp. Strategies should follow the rules above; no completed methods or search implementation are provided.
+### Backtracking example (Scenario 02 — the "rope trap")
 
-Use `trace.record(event, detail, depth=0)` for `expand`, `method`, `condition_failed`, `backtrack`, and `plan`. Include task names, method names, failed reasons, and the final plan or failure. For example, `trace.record("expand", "retrieve_supplies", depth=0)`. The runner prints `trace.render()`. Explain both local failures and decisions revisited because a later task failed.
+In `scenarios/02_bridge_repair.json` (`camp`, broken bridge, no raft, `2 wood`, `1 rope`), `build_new_raft_and_cross` is tried before bridge repair. Building the raft is locally legal but consumes the only rope, causing `collect_supplies` to fail on the island. Because `State` is immutable, backtracking restores the pre-choice state (`2 wood, 1 rope`) and finds bridge repair, which preserves the rope:
 
-### Backtracking example
-
-Use scenario 02: camp, broken bridge, no raft, two wood and one rope in inventory, empty store, no supplies collected. **Try the new-raft strategy before bridge repair.** Building a raft is initially legal but consumes the only rope. Collection then fails. The planner must revisit the earlier choice during planning and discover bridge repair, which preserves rope. Backtracking only when the method's initial conditions fail is insufficient. The failed branch must not consume resources in other branches or in the real starting state.
+```text
+[expand] retrieve_supplies
+[method] retrieve_supplies -> retrieve_supplies_standard ['prepare_resources', 'reach_island', 'collect_supplies', 'return_to_camp']
+  [expand] prepare_resources
+  [method] prepare_resources -> skip_gathering []
+  [expand] reach_island
+  [method] reach_island -> build_new_raft_and_cross ['reach_riverbank', 'build_raft', 'cross_raft']
+    [expand] reach_riverbank
+    [method] reach_riverbank -> walk_to_riverbank ['move_to_riverbank']
+  [condition_failed] collect_supplies: need at least one rope to collect supplies
+    [backtrack] reach_riverbank: walk_to_riverbank failed downstream
+  [backtrack] reach_island: build_new_raft_and_cross failed downstream
+  [method] reach_island -> repair_bridge_and_cross ['reach_riverbank', 'repair_bridge', 'cross_bridge']
+    [expand] reach_riverbank
+    [method] reach_riverbank -> walk_to_riverbank ['move_to_riverbank']
+  [expand] return_to_camp
+  [method] return_to_camp -> cross_bridge_to_camp ['cross_bridge', 'move_to_camp']
+[plan] ['move_to_riverbank', 'repair_bridge', 'cross_bridge', 'collect_supplies', 'cross_bridge', 'move_to_camp']
+```
 
 ### Public scenarios
 
 All begin at camp without collected supplies. The store is empty and no raft exists except where stated.
 
-| File in `scenarios/` | Initial resources and infrastructure | Expected |
+| File in `scenarios/` | Initial resources and infrastructure | Expected | Result |
+| --- | --- | --- | --- |
+| `01_working_bridge.json` | Usable bridge; 0 wood, 1 rope | Solvable | Valid 5-action plan |
+| `02_bridge_repair.json` | Broken bridge; 2 wood, 1 rope | Solvable via repair | Backtracks from raft → valid 6-action repair plan |
+| `03_new_raft.json` | Broken bridge; 1 wood, 2 rope | Solvable via raft | Valid 6-action raft plan |
+| `04_insufficient_rope.json` | Broken bridge; 1 wood, 1 rope | Impossible | `None` (raft leaves 0 rope; repair needs 2 wood) |
+| `05_camp_store.json` | Broken bridge; inventory 0 wood, 1 rope; store 2 wood | Solvable | Gathers wood, backtracks from raft → valid 7-action plan |
+| `06_no_rope.json` | Usable bridge; no materials anywhere | Impossible | `None` (`collect_supplies` needs ≥ 1 rope) |
+| `07_existing_raft.json` | Broken bridge; raft at riverbank; 0 wood, 1 rope | Solvable | Valid 5-action plan using existing raft |
+
+### Custom scenarios (`scenarios/custom_scenarios/`)
+
+Kept inside a subfolder so `scenarios/*.json` preserves the seven-file public inventory check in `tests/test_simulator.py`:
+
+| File in `scenarios/custom_scenarios/` | Purpose | Result |
 | --- | --- | --- |
-| `01_working_bridge.json` | Usable bridge; 0 wood, 1 rope | Solvable |
-| `02_bridge_repair.json` | Broken bridge; 2 wood, 1 rope | Solvable via repair |
-| `03_new_raft.json` | Broken bridge; 1 wood, 2 rope | Solvable via raft |
-| `04_insufficient_rope.json` | Broken bridge; 1 wood, 1 rope | Impossible |
-| `05_camp_store.json` | Broken bridge; inventory 0 wood, 1 rope; store 2 wood | Solvable |
-| `06_no_rope.json` | Usable bridge; no materials anywhere | Impossible |
-| `07_existing_raft.json` | Broken bridge; raft at riverbank; 0 wood, 1 rope | Solvable |
+| `riverbank_forgot_wood.json` | Starts at `riverbank` (`0 wood, 1 rope`, `store_wood=2`, broken bridge) | Double backtrack: returns to camp to gather wood, then avoids rope trap (8 actions) |
+| `stranded_raft.json` | Starts at `camp` (`1 wood, 2 rope`, broken bridge, `raft_location="island"`) | `None` (cannot cross an island-side raft or build a second raft) |
+| `conflicting_goals.json` | Starts at `camp` (`2 wood, 2 rope`, broken bridge) for `secure_bridge_and_supplies` | `retrieve_supplies` succeeds via raft (`1 wood` left), fails `ensure_bridge_usable`, backtracks to repair bridge |
 
-To add a scenario, copy a JSON file, choose a descriptive filename and `name`, set `expected_solvable`, and edit all nine state fields. Keep exactly the three top-level keys shown in existing files. Run the runner with the new file path as its argument. The expected flag is evaluation metadata, never planner input. If you add files, update the simulator test that checks the seven-case public inventory, or keep custom cases in a separate directory.
+## Greedy comparison and extension missions
 
-## Remaining comparison and extension tasks
+- **Greedy baseline (`plan_greedy`):** Uses the exact same `METHODS` and preference order as `plan`, but commits to the first applicable method without backtracking. On `02_bridge_repair.json`, `plan_greedy` commits to `build_new_raft_and_cross`, fails at `collect_supplies` (`need at least one rope`), and returns `None`—demonstrating that local method feasibility does not guarantee global mission success.
+- **Second mission (`repair_bridge_and_return`):** Added via domain methods in `domain.py` and goal predicate `repair_bridge_success` in `world.py` **without modifying the planner search algorithm**. Tested across an already usable bridge (`[]` at camp, or returning from island), camp store materials, and insufficient wood (`None`).
+- **Third mission & satisficing demo:** `secure_bridge_and_supplies` (`["retrieve_supplies", "ensure_bridge_usable", "return_to_camp"]`, goal `secure_bridge_and_supplies_success`) demonstrates cross-task backtracking on `conflicting_goals.json`, while `test_satisficing_not_shortest` confirms HTN returns the first valid plan matching its method rules (6 steps including `gather_materials` when `bridge_usable=True, rope=1, store_wood=2`) rather than guaranteeing the shortest plan (5 steps).
 
-After HTN works, implement a greedy version using the **same method order** that never revisits an earlier method choice. The greedy implementation is also left unfinished. Compare outcomes and traces, especially scenario 02. Explain why local feasibility does not guarantee mission success; do not silently change strategy order to improve the greedy result.
+## Verification
 
-Add a second mission, **`repair_bridge_and_return`**, using the existing actions and planner. Its goal is a usable bridge and a character at camp; collecting supplies is not required. Add or reuse domain methods, create tests, and pass a goal predicate to `validate_plan(start, plan, goal=...)`. The runner can also expose the new mission. Do not change the planning algorithm to support the mission. Consider an already usable bridge, available store materials, and insufficient wood.
+Running `python -m unittest discover -s tests -v` executes all **19 tests** (`SimulatorTests`: 11, `PlannerTests`: 8) and passes with **0 skipped**.
 
